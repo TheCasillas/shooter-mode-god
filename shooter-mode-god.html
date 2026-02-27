@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shooter (GOD Mode)</title>
+    <style>
+        body {
+            margin: 0;
+            background: #050505;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            font-family: 'Segoe UI', monospace;
+            color: white;
+            overflow: hidden;
+            user-select: none;
+        }
+        #hud {
+            width: 800px;
+            display: flex;
+            justify-content: space-between;
+            padding: 15px 25px;
+            background: #111;
+            border: 1px solid #333;
+            border-bottom: none;
+            border-radius: 10px 10px 0 0;
+        }
+        .stat { text-align: center; }
+        .p1 { color: #0ff; font-size: 24px; font-weight: bold; text-shadow: 0 0 10px #0ff; }
+        .bot { color: #f0f; font-size: 24px; font-weight: bold; text-shadow: 0 0 10px #f0f; }
+        .round { color: #ff0; font-size: 22px; font-weight: bold; }
+        .info { font-size: 11px; color: #666; margin-top: 5px; }
+        
+        canvas {
+            background: radial-gradient(circle, #1a1a2e 0%, #000 100%);
+            border: 2px solid #333;
+            border-top: none;
+            border-radius: 0 0 10px 10px;
+            box-shadow: 0 0 40px rgba(0,255,255,0.1);
+            cursor: crosshair;
+        }
+        #controls { margin-top: 10px; color: #555; font-size: 13px; }
+        span.hl { color: #fff; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div class="stat">
+            <div class="p1"><span id="hpP1">100</span>%</div>
+            <div class="info">TÚ</div>
+        </div>
+        <div class="stat">
+            <div class="round">RONDA <span id="roundNum">1</span></div>
+            <div class="info" id="botInfo">HP:100</div>
+        </div>
+        <div class="stat">
+            <div class="bot"><span id="hpBot">100</span>%</div>
+            <div class="info">ENEMIGO</div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <div id="controls">
+        <span class="hl">WASD</span> Mover | <span class="hl">MOUSE</span> Apuntar | <span class="hl">CLICK</span> Disparar | <span class="hl">R</span> Reiniciar
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const FINAL_ROUND = 30;
+let round = 1;
+let gameState = 'playing';
+
+let botStats = { hp: 100, maxHp: 100, damage: 10, speed: 2, shield: 0, bullets: 1 };
+
+const keys = {};
+const mouse = { x: 0, y: 0, down: false };
+
+window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if(e.key.toLowerCase()==='r') location.reload(); });
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+canvas.addEventListener('mousemove', e => { mouse.x = e.clientX - canvas.getBoundingClientRect().left; mouse.y = e.clientY - canvas.getBoundingClientRect().top; });
+canvas.addEventListener('mousedown', () => mouse.down = true);
+canvas.addEventListener('mouseup', () => mouse.down = false);
+
+let player = { x: 100, y: 300, r: 18, vx: 0, vy: 0, speed: 5, hp: 100, cd: 0, color: '#0ff' };
+let bot = { x: 700, y: 300, r: 18, vx: 0, vy: 0, hp: 100, cd: 0, color: '#f0f' };
+let bullets = [];
+let particles = [];
+
+function spawnP(x, y, c, n) { for(let i=0; i<n; i++) particles.push({x,y,vx:(Math.random()-.5)*8, vy:(Math.random()-.5)*8, life:1, color:c}); }
+
+function shoot(x, y, tx, ty, isBot) {
+    let angle = Math.atan2(ty-y, tx-x);
+    if (isBot) {
+        for(let i=0; i<botStats.bullets; i++) {
+            let off = (i - (botStats.bullets-1)/2) * 0.15;
+            bullets.push({x,y,vx:Math.cos(angle+off)*12, vy:Math.sin(angle+off)*12, r:5, color:'#f0f', dmg:botStats.damage, bot:true});
+        }
+    } else {
+        bullets.push({x,y,vx:Math.cos(angle)*15, vy:Math.sin(angle)*15, r:6, color:'#0ff', dmg:12, bot:false});
+        player.vx -= Math.cos(angle)*3; player.vy -= Math.sin(angle)*3;
+    }
+}
+
+function resetRound() {
+    player.x=100; player.y=300; player.vx=0; player.vy=0; player.hp=100; player.cd=0;
+    bot.x=700; bot.y=300; bot.vx=0; bot.vy=0; bot.hp=botStats.hp; bot.cd=0;
+    bullets=[]; gameState='playing'; updateHUD();
+}
+
+function levelUp() {
+    round++;
+    let isBoss = (round === FINAL_ROUND);
+    if (!isBoss) {
+        botStats.maxHp += 50; botStats.hp = botStats.maxHp;
+        if(round%2===0) botStats.damage += 3;
+        if(round%5===0) botStats.bullets++;
+        if(round%3===0) botStats.shield = Math.min(90, botStats.shield+15);
+        botStats.speed = Math.min(4.5, botStats.speed+0.2);
+    } else {
+        botStats.maxHp=10000; botStats.hp=10000; botStats.damage=30; botStats.bullets=20; botStats.shield=100; botStats.speed=5;
+        alert("⚠️ RONDA BOSS ⚠️\n¡El enemigo tiene ESCUDO 100%!");
+    }
+    if(round>FINAL_ROUND) { botStats.maxHp+=400; botStats.hp=botStats.maxHp; botStats.bullets+=3; }
+    setTimeout(resetRound, 2000);
+}
+
+function update() {
+    if(gameState!=='playing') return;
+    
+    // Player Move
+    if(keys.w) player.vy-=1; if(keys.s) player.vy+=1; if(keys.a) player.vx-=1; if(keys.d) player.vx+=1;
+    player.vx*=0.9; player.vy*=0.9;
+    let ps = Math.hypot(player.vx, player.vy);
+    if(ps>player.speed) { player.vx/=ps; player.vy/=ps; player.vx*=player.speed; player.vy*=player.speed; }
+    player.x+=player.vx; player.y+=player.vy;
+    player.x=Math.max(player.r, Math.min(canvas.width-player.r, player.x));
+    player.y=Math.max(player.r, Math.min(canvas.height-player.r, player.y));
+    if(player.cd>0) player.cd--; if(mouse.down && player.cd<=0) { shoot(player.x, player.y, mouse.x, mouse.y, false); player.cd=20; }
+    
+    // Bot AI
+    let dx = player.x - bot.x, dy = player.y - bot.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    if(dist>280) { bot.vx+=Math.cos(ang)*0.5; bot.vy+=Math.sin(ang)*0.5; }
+    else if(dist<160) { bot.vx-=Math.cos(ang)*0.4; bot.vy-=Math.sin(ang)*0.4; }
+    bot.vx*=0.9; bot.vy*=0.9;
+    let bs = Math.hypot(bot.vx, bot.vy);
+    if(bs>botStats.speed) { bot.vx/=bs; bot.vy/=bs; bot.vx*=botStats.speed; bot.vy*=botStats.speed; }
+    bot.x+=bot.vx; bot.y+=bot.vy;
+    bot.x=Math.max(bot.r, Math.min(canvas.width-bot.r, bot.x));
+    bot.y=Math.max(bot.r, Math.min(canvas.height-bot.r, bot.y));
+    if(bot.cd>0) bot.cd--;
+    else if(dist<700) shoot(bot.x, bot.y, player.x+(Math.random()-.5)*50, player.y+(Math.random()-.5)*50, true);
+    
+    // Bullets
+    for(let i=bullets.length-1; i>=0; i--) {
+        let b = bullets[i];
+        b.x+=b.vx; b.y+=b.vy;
+        if(Math.random()>.5) spawnP(b.x,b.y,b.color,1);
+        if(b.bot) {
+            if(Math.hypot(b.x-player.x,b.y-player.y)<player.r+b.r) { player.hp-=b.dmg; spawnP(b.x,b.y,'#0ff',8); bullets.splice(i,1); continue; }
+        } else {
+            if(Math.hypot(b.x-bot.x,b.y-bot.y)<bot.r+b.r) {
+                let dmg = b.dmg * (botStats.shield>0 ? 0.1 : 1);
+                bot.hp-=dmg; spawnP(b.x,b.y,'#f0f',8); bullets.splice(i,1); continue;
+            }
+        }
+        if(b.x<0||b.x>canvas.width||b.y<0||b.y>canvas.height) bullets.splice(i,1);
+    }
+    
+    // Particles
+    for(let i=particles.length-1; i>=0; i--) { particles[i].x+=particles[i].vx; particles[i].y+=particles[i].vy; particles[i].life-=.04; if(particles[i].life<=0) particles.splice(i,1); }
+    
+    // Win/Lose
+    if(player.hp<=0) { gameState='lost'; spawnP(player.x,player.y,'#0ff',50); setTimeout[()=>alert("PERDISTE\nRonda: "+round).location.reload(),500]; }
+    else if(bot.hp<=0) { gameState='won'; spawnP(bot.x,bot.y,'#f0f',100); levelUp(); }
+    
+    updateHUD();
+}
+
+function updateHUD() {
+    document.getElementById('hpP1').innerText = Math.ceil(Math.max(0,player.hp));
+    document.getElementById('hpBot').innerText = Math.ceil(Math.max(0,bot.hp));
+    document.getElementById('roundNum').innerText = round;
+    let txt = "HP:"+botStats.maxHp;
+    if(botStats.shield>0) txt += " | Esc:"+botStats.shield+"%";
+    if(botStats.bullets>1) txt += " | Balas:"+botStats.bullets;
+    if(round===FINAL_ROUND) txt = "⚠️ BOSS ⚠️";
+    document.getElementById('botInfo').innerText = txt;
+}
+
+function draw() {
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    
+    ctx.strokeStyle = 'rgba(40,40,60,.5)';
+    for(let i=0;i<canvas.width;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,canvas.height);ctx.stroke();}
+    for(let i=0;i<canvas.height;i+=40){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(canvas.width,i);ctx.stroke();}
+    
+    particles.forEach(p=>{ctx.globalAlpha=p.life; ctx.fillStyle=p.color; ctx.fillRect(p.x,p.y,3,3);});
+    ctx.globalAlpha=1;
+    
+    bullets.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,6.28);ctx.fillStyle=b.color;ctx.shadowBlur=10;ctx.shadowColor=b.color;ctx.fill();ctx.shadowBlur=0;});
+    
+    if(player.hp>0) { ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,6.28);ctx.fillStyle=player.color;ctx.shadowBlur=15;ctx.shadowColor=player.color;ctx.fill();ctx.shadowBlur=0; }
+    if(bot.hp>0) {
+        ctx.beginPath();ctx.arc(bot.x,bot.y,bot.r,0,6.28);ctx.fillStyle=bot.color;ctx.shadowBlur=15;ctx.shadowColor=bot.color;ctx.fill();ctx.shadowBlur=0;
+        if(botStats.shield>0) { ctx.beginPath();ctx.arc(bot.x,bot.y,bot.r+6,0,6.28);ctx.strokeStyle=`rgba(255,255,255,${botStats.shield/100})`;ctx.lineWidth=2;ctx.stroke(); }
+    }
+    
+    requestAnimationFrame(()=>{update(); draw();});
+}
+
+resetRound(); draw();
+</script>
+</body>
+</html>
